@@ -1,0 +1,168 @@
+-- SERVIÇOS
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
+local Camera = workspace.CurrentCamera
+
+local LocalPlayer = Players.LocalPlayer
+
+-- CONFIGURAÇÕES
+local TOGGLE_KEY = Enum.KeyCode.B
+local aiming = false
+local aimSkill = 0.15 -- suavidade (0.05 = muito suave | 1 = instantâneo)
+local maxFov = 150 -- pixels
+local maxDistance = 500 -- studs
+
+-- NOTIFICAÇÃO
+local function notify(text)
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = "AIMBOT",
+			Text = text,
+			Duration = 2
+		})
+	end)
+end
+
+-- ================= UI =================
+local gui = Instance.new("ScreenGui", LocalPlayer.PlayerGui)
+gui.Name = "AimUI"
+gui.ResetOnSpawn = false
+
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.new(0, 220, 0, 190)
+frame.Position = UDim2.new(0, 20, 0.5, -95)
+frame.BackgroundColor3 = Color3.fromRGB(30,30,30)
+frame.BorderSizePixel = 0
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0,8)
+
+local function label(text, y)
+	local l = Instance.new("TextLabel", frame)
+	l.Size = UDim2.new(1, -10, 0, 20)
+	l.Position = UDim2.new(0, 5, 0, y)
+	l.BackgroundTransparency = 1
+	l.TextColor3 = Color3.new(1,1,1)
+	l.Font = Enum.Font.SourceSans
+	l.TextSize = 14
+	l.TextXAlignment = Left
+	l.Text = text
+	return l
+end
+
+label("AIMBOT", 5).Font = Enum.Font.SourceSansBold
+
+local statusLabel = label("STATUS: OFF", 30)
+statusLabel.TextColor3 = Color3.fromRGB(255,80,80)
+
+-- BOTÃO TOGGLE
+local toggleBtn = Instance.new("TextButton", frame)
+toggleBtn.Size = UDim2.new(0.8,0,0,30)
+toggleBtn.Position = UDim2.new(0.1,0,0,55)
+toggleBtn.Text = "ATIVAR"
+toggleBtn.BackgroundColor3 = Color3.fromRGB(60,60,60)
+toggleBtn.TextColor3 = Color3.new(1,1,1)
+toggleBtn.Font = Enum.Font.SourceSansBold
+toggleBtn.TextSize = 14
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0,6)
+
+-- SKILL
+local skillLabel = label("AIMBOT SKILL: 15%", 95)
+
+local skillBar = Instance.new("TextButton", frame)
+skillBar.Size = UDim2.new(0.8,0,0,18)
+skillBar.Position = UDim2.new(0.1,0,0,115)
+skillBar.Text = ""
+skillBar.BackgroundColor3 = Color3.fromRGB(50,50,50)
+Instance.new("UICorner", skillBar)
+
+local skillFill = Instance.new("Frame", skillBar)
+skillFill.BackgroundColor3 = Color3.fromRGB(80,200,80)
+skillFill.Size = UDim2.new(0.15,0,1,0)
+Instance.new("UICorner", skillFill)
+
+-- FOV
+local fovLabel = label("FOV: 150", 140)
+
+-- ================= FUNÇÕES UI =================
+local function updateUI()
+	if aiming then
+		statusLabel.Text = "STATUS: ON"
+		statusLabel.TextColor3 = Color3.fromRGB(80,255,80)
+		toggleBtn.Text = "DESATIVAR"
+		notify("AIM LIGADO")
+	else
+		statusLabel.Text = "STATUS: OFF"
+		statusLabel.TextColor3 = Color3.fromRGB(255,80,80)
+		toggleBtn.Text = "ATIVAR"
+		notify("AIM DESLIGADO")
+	end
+end
+
+toggleBtn.MouseButton1Click:Connect(function()
+	aiming = not aiming
+	updateUI()
+end)
+
+UserInputService.InputBegan:Connect(function(input, gpe)
+	if gpe then return end
+	if input.KeyCode == TOGGLE_KEY then
+		aiming = not aiming
+		updateUI()
+	end
+end)
+
+-- SKILL SLIDER
+skillBar.MouseButton1Down:Connect(function()
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		if not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+			conn:Disconnect()
+			return
+		end
+
+		local x = math.clamp(
+			(UserInputService:GetMouseLocation().X - skillBar.AbsolutePosition.X) / skillBar.AbsoluteSize.X,
+			0.05, 1
+		)
+
+		aimSkill = x
+		skillFill.Size = UDim2.new(x,0,1,0)
+		skillLabel.Text = "AIMBOT SKILL: "..math.floor(x*100).."%"
+	end)
+end)
+
+-- ================= AIM LOGIC =================
+local function getClosestPlayer()
+	local closest, shortest = nil, math.huge
+	local center = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") then
+			local head = p.Character.Head
+			local dist3D = (Camera.CFrame.Position - head.Position).Magnitude
+			if dist3D <= maxDistance then
+				local pos, onScreen = Camera:WorldToViewportPoint(head.Position)
+				if onScreen then
+					local dist2D = (Vector2.new(pos.X,pos.Y) - center).Magnitude
+					if dist2D <= maxFov and dist2D < shortest then
+						shortest = dist2D
+						closest = head
+					end
+				end
+			end
+		end
+	end
+
+	return closest
+end
+
+RunService.RenderStepped:Connect(function()
+	if aiming then
+		local target = getClosestPlayer()
+		if target then
+			local goal = CFrame.new(Camera.CFrame.Position, target.Position)
+			Camera.CFrame = Camera.CFrame:Lerp(goal, aimSkill)
+		end
+	end
+end)
